@@ -1,5 +1,4 @@
 import "dotenv/config" 
-import { StructuredOutputParser } from "@langchain/core/output_parsers"
 import { ChatPromptTemplate } from "@langchain/core/prompts"
 import { RunnableLambda } from "@langchain/core/runnables";
 import {ChatGoogleGenerativeAI } from "@langchain/google-genai"
@@ -7,7 +6,7 @@ import * as z from "zod"
 
 
 
-const AI_Code_Explanation_API_Call = async(prompt : String , language : String , grade? : number , standard? : String) =>{
+const AI_Code_Explanation_API_Call = async(prompt : string , language : string , standard? : string) =>{
   // created the schema for the beats used in the lessonSchema
   const BeatSchema = z.object({
     narration: z
@@ -16,18 +15,17 @@ const AI_Code_Explanation_API_Call = async(prompt : String , language : String ,
     pauseAfterMs : z
     .number()
     .describe(`silenc after this beat in milliseconds , 300-1500.`),
-    explanation : z
+    lang:z
     .string()
-    .describe(`explain the concept for which you have written the manim code make sure the explanation is in the language of the lesson provided by the user in the same script of the lesson`),
-     code :z
-    .string()
-    .describe(`body of an async js function with params (scene , d , M). no imports  , no function wrapper ,  no markdown fences , no export , no comments , no extra spaces it should be a manim-web based plugin function`)
+    .describe("(hindi : hi-IN , english : en-IN , Bengali : bn-IN , Tamil : ta-IN , Telugu : te-IN , Kannada : kn-IN , Malayalam : ml-IN , Marathi : mr-IN , Gujarati : gu-IN , Punjabi :pa-IN , Odia : od-IN) from these options you have to select one value for the language you have choosen for the explanation and narration make sure this field contain only the value from the choosen options")
 })
 
 // main schema used in the ai model to generated structure output
       const lessonSchema = z.object({
         title : z.string().describe(`title of the lesson in the target language`),
-        beats  : z.array(BeatSchema).describe(`4 to 8 beats , in teaching order`)
+        beats  : z.array(BeatSchema).describe(`4 to 8 beats , in teaching order`),
+        explanation :z.string().describe(`explain the concept for which you have written the manim code make sure the explanation is in the language of the lesson provided by the user in the same script of the lesson`),
+        code :z.string().describe(`body of an async js function with params (scene , d , M). no imports  , no function wrapper ,  no markdown fences , no export , no comments , no extra spaces it should be a manim-web based plugin function`),
       })
 // type of the lesson used in 
 type lesson  = z.infer<typeof lessonSchema>
@@ -52,7 +50,8 @@ await scene.play(new M.FadeOut(sq));
  const AIprompt = ChatPromptTemplate.fromMessages(
     [
     [
-      "system" , `You are a teacher for Indian school students (class {grade}) who writes short animated lessons.
+      "system" , 
+`You are a teacher for Indian school students , of any standard if not give if given {standard} who writes short animated lessons.
 Write all narration and captions in {language}.
  
 Output rules:
@@ -80,12 +79,14 @@ Example of a valid "code" value:
 )
 
 // created the model for the work
+
     const model = new ChatGoogleGenerativeAI({
          model: "gemini-2.5-flash",
          temperature: 0,
          maxOutputTokens: 5024,
          apiKey: process.env.GOOGLE_API_KEY,
      })
+
 // explaining the structure of the prompt 
 
 const structured = model.withStructuredOutput(lessonSchema, {
@@ -93,29 +94,26 @@ const structured = model.withStructuredOutput(lessonSchema, {
   })
 
 
- function validateLesson(lesson: lesson): lesson {
-// validating the function as well as creating the fucnction given by ai 
+ function validateLesson(lesson: lesson) {
+const code = lesson.code.replace(/^```(?:js|javascript|ts)?\n?|```$/g, "").trim();
 const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor
-const FORBIDEN = /\b(import|export|require|module|process|global|window|document)\b/;
-  lesson.beats.forEach((b , i )=>{
-    b.code = b.code.replace(/^```(?:js|javascript|ts)?\n?|```$/g, "").trim()
-        if(FORBIDEN.test(b.code)){
-            try{
-              new AsyncFunction( "scene" , "d" , "M", b.code)
-            } catch (e) {
-              throw new Error(`beat ${i}: syntax error : ${(e as Error).message}`)
-            }
-        }
-     })
-     return lesson
-   }
+const FORBIDEN = /\b(import|export|require|module|process|global|window|document|fetch|XMLHttpRequest|localStorage|eval|postMessage|WebSocket)\b/;
+if(FORBIDEN.test(code)){
+   throw new Error("Forbidden keyword found in generating the code")
+  }
+  try {
+    new AsyncFunction("scene" , "d" , "M" , code)
+  } catch (error) {
+    throw new Error(`generated code has a syntax error : ${error}`)
+  }
+return{...lesson , code}
+}
 
-   const lessonchain  = AIprompt.pipe(structured).pipe(new RunnableLambda({func : validateLesson})).withRetry({stopAfterAttempt: 4})
+   const lessonchain  = AIprompt.pipe(structured).pipe(new RunnableLambda({func : validateLesson}))
 
    const input = {
     topic : prompt,
     language : language,
-    grade : grade,
     standard : standard
    }
 
@@ -126,3 +124,5 @@ const FORBIDEN = /\b(import|export|require|module|process|global|window|document
 
 
 export default AI_Code_Explanation_API_Call
+
+
