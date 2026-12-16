@@ -3,7 +3,7 @@ import { ChatPromptTemplate } from "@langchain/core/prompts"
 import { RunnableLambda } from "@langchain/core/runnables";
 import {ChatGoogleGenerativeAI } from "@langchain/google-genai"
 import * as z from "zod"
-
+import { ApiError } from "../utils/ApiError";
 
 
 const AI_Code_Explanation_API_Call = async(prompt : string , language : string , standard? : string) =>{
@@ -92,24 +92,96 @@ Example of a valid "code" value:
 const structured = model.withStructuredOutput(lessonSchema, {
     method: "jsonMode"
   })
-
-
- function validateLesson(lesson: lesson) {
-const code = lesson.code.replace(/^```(?:js|javascript|ts)?\n?|```$/g, "").trim();
-const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor
+// check if the code has any error 
+function validateLesson(lesson: lesson) {
+  const code = lesson.code.replace(/^```(?:js|javascript|ts)?\n?|```$/g, "").trim();
+  const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor
 const FORBIDEN = /\b(import|export|require|module|process|global|window|document|fetch|XMLHttpRequest|localStorage|eval|postMessage|WebSocket)\b/;
 if(FORBIDEN.test(code)){
-   throw new Error("Forbidden keyword found in generating the code")
+  throw new ApiError("Forbidden keyword found in generating the code", 505)
   }
   try {
     new AsyncFunction("scene" , "d" , "M" , code)
   } catch (error) {
-    throw new Error(`generated code has a syntax error : ${error}`)
+    throw new ApiError(`generated code has a syntax error : ${error}` , 505)
   }
 return{...lesson , code}
 }
 
-   const lessonchain  = AIprompt.pipe(structured).pipe(new RunnableLambda({func : validateLesson}))
+
+// handle the error in the code
+
+const HandleError = async (lesson : Awaited<ReturnType<typeof validateLesson>> | ApiError) => {
+   if(typeof lesson === typeof ApiError){
+    const fixAIError = ChatPromptTemplate.fromMessages([["system" ,`
+      You are an expert software engineer and debugging assistant.
+
+Your task is to analyze the provided error message, identify its root cause, and fix the issue in the given code.
+Instructions
+
+    Analyze the Error: Carefully read the complete error message, stack trace, and relevant context.
+
+    Identify the Root Cause: Determine exactly why the error is occurring. Do not make assumptions without evidence.
+
+    Inspect the Code: Examine the provided code to locate the source of the problem.
+
+    Implement the Fix: Provide a corrected version of the code that resolves the error.
+
+    Preserve Existing Functionality: Do not unnecessarily rewrite, remove, or modify unrelated code, logic, functions, or architecture.
+
+    Follow Best Practices: Ensure the solution follows the language/framework conventions and maintains type safety, readability, and maintainability.
+
+    Handle Related Issues: Check whether the error reveals any additional problems that could cause the same functionality to fail.
+
+    Avoid Guesswork: If the provided information is insufficient to identify the root cause, explicitly state what additional information is required instead of inventing a solution.
+
+Expected Output
+
+    Error Analysis: Explain what the error means.
+
+    Root Cause: Identify the exact reason behind the error.
+
+    Solution: Provide the corrected code.
+
+    Explanation: Briefly explain what you changed and why.
+
+    Verification: Explain how to verify that the fix works.
+
+Important Rules
+
+    Do not provide superficial workarounds when a proper fix is possible.
+
+    Do not introduce unnecessary dependencies.
+
+    Do not change unrelated functionality.
+
+    Do not claim that the error is fixed unless the solution addresses the identified root cause.
+
+    Prioritize minimal, reliable, production-quality fixes.
+
+      ` ], ["human",`
+Error Message / Stack Trace:
+{error_message}
+
+`]])
+
+ const input = {
+  error_message : lesson
+ }
+
+ const correctionChain = fixAIError.pipe(structured).pipe(new RunnableLambda({func : validateLesson}))
+
+ return correctionChain.invoke(input)
+   }
+   
+   else{
+    return lesson
+   }
+}
+
+
+// executing the chian of code
+   const lessonchain  = AIprompt.pipe(structured).pipe(new RunnableLambda({func : validateLesson})).pipe(new RunnableLambda({func : HandleError}))
 
    const input = {
     topic : prompt,
