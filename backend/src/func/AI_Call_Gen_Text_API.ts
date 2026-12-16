@@ -83,7 +83,7 @@ Example of a valid "code" value:
     const model = new ChatGoogleGenerativeAI({
          model: "gemini-2.5-flash",
          temperature: 0,
-         maxOutputTokens: 5024,
+         maxOutputTokens: 10000,
          apiKey: process.env.GOOGLE_API_KEY,
      })
 
@@ -173,7 +173,6 @@ Error Message / Stack Trace:
 
  return correctionChain.invoke(input)
    }
-   
    else{
     return lesson
    }
