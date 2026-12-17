@@ -6,7 +6,7 @@ import * as z from "zod"
 import { ApiError } from "../utils/ApiError";
 
 
-const AI_Code_Explanation_API_Call = async(prompt : string , language : string , standard? : string) =>{
+const AI_Code_Explanation_API_Call = async(prompt : string , language : string , standard : string) =>{
   // created the schema for the beats used in the lessonSchema
   const BeatSchema = z.object({
     narration: z
@@ -81,7 +81,7 @@ Example of a valid "code" value:
 // created the model for the work
 
     const model = new ChatGoogleGenerativeAI({
-         model: "gemini-2.5-flash",
+         model: "gemini-3.5-flash-lite",
          temperature: 0,
          maxOutputTokens: 10000,
          apiKey: process.env.GOOGLE_API_KEY,
@@ -90,7 +90,7 @@ Example of a valid "code" value:
 // explaining the structure of the prompt 
 
 const structured = model.withStructuredOutput(lessonSchema, {
-    method: "jsonMode"
+    method: "jsonSchema"
   })
 // check if the code has any error 
 function validateLesson(lesson: lesson) {

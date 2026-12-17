@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
-import { sValidator } from '@hono/standard-validator'
 const app = new Hono()
+import chatroute from "../src/routes/chatroute"
 
-// app.route("/api/chatRequest" , chatRoute)
+app.route("/api" , chatroute)
+
 
 export default app
